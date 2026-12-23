@@ -26,7 +26,7 @@ jobs:
       matrix:
         os: [windows-latest, windows-11-arm]
     env:
-      VENS_VERSION: v0.6.0
+      VENS_VERSION: v0.7.0
       SBOM_SERIAL: urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
@@ -160,7 +160,7 @@ jobs:
           - { name: grype, version: v0.110.0 }
     env:
       SCAN_IMAGE: python:3.9-slim
-      VENS_VERSION: v0.3.2
+      VENS_VERSION: v0.7.0
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
 
@@ -256,7 +256,7 @@ jobs:
     name: ubuntu-latest · fail-on-severity
     runs-on: ubuntu-latest
     env:
-      VENS_VERSION: v0.6.0
+      VENS_VERSION: v0.7.0
       SBOM_SERIAL: urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2

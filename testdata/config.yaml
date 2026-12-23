@@ -1,3 +1,4 @@
+schema_version: 2
 project:
   name: "test-project"
   description: "Fixture project used by vens-action integration tests"
