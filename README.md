@@ -57,6 +57,8 @@ This is the **serial number of the SBOM that your scanner report was produced fr
 | `llm-batch-size` | no | `10` | CVEs per LLM request. |
 | `enrich` | no | `false` | Also run `vens enrich` to emit an enriched Trivy report. |
 | `output-enriched-report` | no | `$RUNNER_TEMP/vens-enriched.json` | Output path for the enriched report. |
+| `sarif` | no | `false` | Also write the ratings as SARIF, see [GitHub code scanning](#github-code-scanning). |
+| `output-sarif` | no | `$RUNNER_TEMP/vens.sarif` | Output path for the SARIF file. |
 | `fail-on-severity` | no | — | Fail the step when a CVE is rated at or above this OWASP level: `critical` \| `high` \| `medium` \| `low` \| `info` (`info` = any rated CVE). See the gate note below. |
 | `attest` | no | `false` | Also emit a [CycloneDX Attestations (CDXA)](https://cyclonedx.org/capabilities/attestations/) sidecar next to the VEX, recording how each CVE was scored (model, seed, prompt/input/config hashes, raw LLM response). Evidence, not a cryptographic signature. |
 
@@ -69,9 +71,31 @@ This is the **serial number of the SBOM that your scanner report was produced fr
 | `vex-file` | Path to the CycloneDX VEX. |
 | `attestation-file` | Path to the CDXA attestation sidecar (empty when `attest=false`, or when no vulnerabilities were scored). |
 | `enriched-report` | Path to the enriched Trivy report (empty when `enrich=false`). |
+| `sarif-file` | Path to the SARIF file (empty when `sarif=false`). |
 | `sbom-serial-number` | Echoes back the serial passed in. |
 | `version` | vens version installed (empty when `bin-path` is used). |
 | `count-critical` / `-high` / `-medium` / `-low` / `-info` | CVE counts per OWASP severity bucket. |
+
+## GitHub code scanning
+
+Set `sarif: "true"` on the vens step, then upload the file in place of Trivy's SARIF. Each CVE becomes an alert at the severity vens gave it:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+
+steps:
+  # ... the scan, then the vens step with sarif: "true"
+
+  - uses: github/codeql-action/upload-sarif@v4
+    if: ${{ !cancelled() && steps.vens.outputs.sarif-file != '' }}   # also when fail-on-severity failed the step
+    with:
+      sarif_file: ${{ steps.vens.outputs.sarif-file }}
+      category: vens
+```
+
+It needs a Trivy report and a vens release newer than v0.7.0. The [`vens enrich` reference](https://venslabs.github.io/vens/reference/enrich/#sarif-output) says what the file holds.
 
 ## Self-hosted and air-gapped runners
 

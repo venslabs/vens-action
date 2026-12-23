@@ -54,6 +54,12 @@ inputs:
   output-enriched-report:
     description: "Output path for the enriched report (when enrich=true)"
     default: ${{ runner.temp }}/vens-enriched.json
+  sarif:
+    description: "If true, also write the ratings as SARIF for GitHub code scanning. Needs a Trivy report and a vens release newer than v0.7.0"
+    default: "false"
+  output-sarif:
+    description: "Output path for the SARIF file (when sarif=true)"
+    default: ${{ runner.temp }}/vens.sarif
   fail-on-severity:
     description: "Gate the build: fail the step when the VEX contains at least one CVE scored at or above this OWASP level (critical | high | medium | low | info; info fails on any rated CVE). A CVE without an OWASP rating, or with a severity outside these five, fails it too. Leave empty to never fail."
     default: ""
@@ -68,6 +74,9 @@ outputs:
   enriched-report:
     description: "Path to the enriched Trivy report (empty when enrich=false)"
     value: ${{ steps.run.outputs.enriched-report }}
+  sarif-file:
+    description: "Path to the SARIF file (empty when sarif=false)"
+    value: ${{ steps.run.outputs.sarif-file }}
   version:
     description: "vens version that was installed (empty when bin-path is used)"
     value: ${{ inputs.version }}
@@ -209,6 +218,8 @@ runs:
         INPUT_LLM_BATCH_SIZE: ${{ inputs.llm-batch-size }}
         INPUT_ENRICH: ${{ inputs.enrich }}
         INPUT_ENRICHED_OUT: ${{ inputs.output-enriched-report }}
+        INPUT_SARIF: ${{ inputs.sarif }}
+        INPUT_SARIF_OUT: ${{ inputs.output-sarif }}
         INPUT_LLM_API_KEY: ${{ inputs.llm-api-key }}
         INPUT_LLM_MODEL: ${{ inputs.llm-model }}
         INPUT_LLM_BASE_URL: ${{ inputs.llm-base-url }}
@@ -257,6 +268,19 @@ runs:
           attest_args+=(--attest)
         fi
 
+        # Checked before vens generate, so a run that cannot end in SARIF costs no LLM call.
+        if [ "${INPUT_SARIF}" = "true" ]; then
+          enrich_help=$(vens enrich --help 2>&1 || true)
+          if [[ "${enrich_help}" != *--output-format* ]]; then
+            echo "::error::sarif needs a vens release newer than v0.7.0: this one cannot write SARIF"
+            exit 1
+          fi
+          if [ "${INPUT_FORMAT}" = grype ] || jq -e 'has("matches")' "${INPUT_REPORT}" >/dev/null 2>&1; then
+            echo "::error::sarif needs a Trivy report: vens cannot turn a Grype report into SARIF"
+            exit 1
+          fi
+        fi
+
         vens generate \
           --config-file "${INPUT_CONFIG_FILE}" \
           --llm "${INPUT_LLM_PROVIDER}" \
@@ -280,6 +304,13 @@ runs:
           fi
         else
           echo "attestation-file=" >> "${GITHUB_OUTPUT}"
+        fi
+
+        if [ "${INPUT_SARIF}" = "true" ]; then
+          vens enrich --vex "${INPUT_OUTPUT_VEX}" --output-format sarif --output "${INPUT_SARIF_OUT}" "${INPUT_REPORT}"
+          echo "sarif-file=${INPUT_SARIF_OUT}" >> "${GITHUB_OUTPUT}"
+        else
+          echo "sarif-file=" >> "${GITHUB_OUTPUT}"
         fi
 
         if [ "${INPUT_ENRICH}" = "true" ]; then

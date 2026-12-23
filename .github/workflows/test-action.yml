@@ -460,3 +460,95 @@ jobs:
           set -euo pipefail
           for outcome in "${UNKNOWN}" "${UNRATED}" "${UPPER}" "${EMPTYVEX}" "${EMPTYSEV}" "${INFOGATE}"; do test "${outcome}" = failure; done
           for name in unknown unrated upper empty emptysev info; do test -s "${RUNNER_TEMP}/fake-${name}.cdx.json"; done
+
+  sarif:
+    name: ubuntu-latest · sarif
+    runs-on: ubuntu-latest
+    env:
+      SBOM_SERIAL: urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      # No vens release writes SARIF yet, so this builds the commit of main that added it.
+      - name: Build vens from main
+        run: |
+          set -euo pipefail
+          GOBIN="${RUNNER_TEMP}/vens-main" go install github.com/venslabs/vens/cmd/vens@f1857d2ab9a5fd71a44fe4073d0646352aa8895c
+
+      - name: Write the reports
+        run: |
+          set -euo pipefail
+          jq -n '{SchemaVersion: 2, ArtifactName: "sarif", ArtifactType: "container_image",
+            Results: [{Target: "sarif", Class: "os-pkgs", Type: "debian",
+              Vulnerabilities: [
+                {VulnerabilityID: "CVE-2025-0001", PkgName: "libexample", InstalledVersion: "1.0-1",
+                 PkgIdentifier: {PURL: "pkg:deb/debian/libexample@1.0-1"}, Severity: "HIGH"},
+                {VulnerabilityID: "CVE-2025-0002", PkgName: "libexample", InstalledVersion: "1.0-1",
+                 PkgIdentifier: {PURL: "pkg:deb/debian/libexample@1.0-1"}, Severity: "LOW"}]}]}' > "${RUNNER_TEMP}/trivy.json"
+          jq -n '{matches: [], source: {type: "image"}, descriptor: {name: "grype"}}' > "${RUNNER_TEMP}/grype.json"
+
+      # The gate fails this step on purpose: the SARIF must be there anyway, or the alerts never go up.
+      - name: Run vens action with sarif and a gate
+        id: sarif
+        continue-on-error: true
+        uses: ./
+        with:
+          bin-path: ${{ runner.temp }}/vens-main/vens
+          config-file: testdata/config.yaml
+          input-report: ${{ runner.temp }}/trivy.json
+          sbom-serial-number: ${{ env.SBOM_SERIAL }}
+          llm-provider: mock
+          sarif: "true"
+          fail-on-severity: low
+
+      - name: Assert the SARIF outlives the gate
+        env:
+          OUTCOME: ${{ steps.sarif.outcome }}
+          SARIF_FILE: ${{ steps.sarif.outputs.sarif-file }}
+        run: |
+          set -euo pipefail
+          test "${OUTCOME}" = failure
+          test -n "${SARIF_FILE}"
+          jq -e '.version == "2.1.0" and (.runs[0].results | length == 2)' "${SARIF_FILE}"
+
+      - name: Refuse a Grype report
+        id: grype
+        continue-on-error: true
+        uses: ./
+        with:
+          bin-path: ${{ runner.temp }}/vens-main/vens
+          config-file: testdata/config.yaml
+          input-report: ${{ runner.temp }}/grype.json
+          output-vex: ${{ runner.temp }}/grype-vex.cdx.json
+          sbom-serial-number: ${{ env.SBOM_SERIAL }}
+          llm-provider: mock
+          sarif: "true"
+
+      - name: Refuse a vens without SARIF
+        id: old
+        continue-on-error: true
+        uses: ./
+        with:
+          version: v0.7.0
+          config-file: testdata/config.yaml
+          input-report: ${{ runner.temp }}/trivy.json
+          output-vex: ${{ runner.temp }}/old-vex.cdx.json
+          sbom-serial-number: ${{ env.SBOM_SERIAL }}
+          llm-provider: mock
+          sarif: "true"
+
+      - name: Assert both were refused before any LLM call
+        env:
+          GRYPE: ${{ steps.grype.outcome }}
+          OLD: ${{ steps.old.outcome }}
+        run: |
+          set -euo pipefail
+          test "${GRYPE}" = failure
+          test "${OLD}" = failure
+          test ! -e "${RUNNER_TEMP}/grype-vex.cdx.json"
+          test ! -e "${RUNNER_TEMP}/old-vex.cdx.json"
