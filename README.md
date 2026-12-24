@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/logo.png" alt="vens" width="120">
+</p>
+
 # vens-action
 
 GitHub Action for [vens](https://github.com/venslabs/vens): rate each CVE by the context you declare.
